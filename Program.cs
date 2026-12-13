@@ -89,6 +89,7 @@ namespace EnOnPassword
 
         private static bool _inPasswordField = false;
         private static IntPtr _savedHkl = IntPtr.Zero;
+        private static IntPtr _lastKnownHkl = IntPtr.Zero;
         private static IntPtr _englishHkl = IntPtr.Zero;
 
         // Background worker for UIA inspection (coalescing, never blocks UI thread)
@@ -391,19 +392,26 @@ namespace EnOnPassword
                     if (!_inPasswordField)
                     {
                         _inPasswordField = true;
+                        // On newly focused windows, GetKeyboardLayout(newThread) may temporarily
+                        // report stale 0x0409 before Windows ctfmon pushes the global layout.
                         if (GetLangId(currentHkl) != LANG_ENGLISH)
                         {
                             _savedHkl = currentHkl;
-                            SwitchLayout(fgHwnd, _englishHkl, true);
+                        }
+                        else if (_lastKnownHkl != IntPtr.Zero && GetLangId(_lastKnownHkl) != LANG_ENGLISH)
+                        {
+                            _savedHkl = _lastKnownHkl;
                         }
                         else
                         {
                             _savedHkl = IntPtr.Zero;
                         }
+
+                        SwitchLayout(fgHwnd, _englishHkl, true);
                     }
                     else if (GetLangId(currentHkl) != LANG_ENGLISH)
                     {
-                        SwitchLayout(fgHwnd, _englishHkl, false);
+                        SwitchLayout(fgHwnd, _englishHkl, true);
                     }
                 }
                 else
@@ -417,9 +425,22 @@ namespace EnOnPassword
                             if (GetLangId(currentHkl) == LANG_ENGLISH)
                             {
                                 SwitchLayout(fgHwnd, _savedHkl, false);
+                                _lastKnownHkl = _savedHkl;
+                            }
+                            else
+                            {
+                                _lastKnownHkl = currentHkl;
                             }
                         }
+                        else if (currentHkl != IntPtr.Zero)
+                        {
+                            _lastKnownHkl = currentHkl;
+                        }
                         _savedHkl = IntPtr.Zero;
+                    }
+                    else if (currentHkl != IntPtr.Zero)
+                    {
+                        _lastKnownHkl = currentHkl;
                     }
                 }
             }
@@ -454,15 +475,19 @@ namespace EnOnPassword
 
             if (retryOnce)
             {
+                // Newly focused windows (especially Electron/browser popups) receive an async
+                // global layout push from Windows ctfmon ~30-150ms after focus.
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    Thread.Sleep(80);
-                    lock (_stateLock)
+                    int[] delays = new[] { 70, 150 };
+                    foreach (int delay in delays)
                     {
-                        if (!_inPasswordField || !_enabled) return;
-                        IntPtr currentFg = GetForegroundWindow();
-                        if (currentFg == fgHwnd)
+                        Thread.Sleep(delay);
+                        lock (_stateLock)
                         {
+                            if (!_inPasswordField || !_enabled) return;
+                            IntPtr currentFg = GetForegroundWindow();
+                            if (currentFg != fgHwnd) return;
                             IntPtr nowHkl = GetCurrentLayout(currentFg);
                             if (GetLangId(nowHkl) != GetLangId(targetHkl))
                             {
