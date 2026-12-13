@@ -35,6 +35,15 @@ The compiled executable will be placed at `dist\EnOnPassword.exe`.
 2. Checks `AutomationElement.Current.IsPassword` on the focused element.
 3. Sends `WM_INPUTLANGCHANGEREQUEST` (`0x0050`) with the installed English (`0x0409`) HKL when entering a password field, and restores the saved HKL when leaving.
 
+## Contributing / Disclaimer
+
+This is a **vibecoded** project. Issues are intentionally disabled.
+
+If you want a bug fixed or a feature added:
+- Bring your own PR.
+- Review it yourself (and/or with your bots).
+- Clearly explain the value of your change (feel free to have bots write it up).
+
 ## License
 
 [MIT](LICENSE)
